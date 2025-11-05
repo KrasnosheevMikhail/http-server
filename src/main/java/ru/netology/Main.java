@@ -1,45 +1,40 @@
 package ru.netology;
 
 import java.io.BufferedOutputStream;
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.net.ServerSocket;
-import java.net.Socket;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public class Main {
-
-    private static final int POOL_SIZE = 64;
-
     public static void main(String[] args) {
-
-        ExecutorService executorService = Executors.newFixedThreadPool(POOL_SIZE);
-
-        try (ServerSocket serverSocket = Server.getServer(9999)) {
-            while (true) {
-                Socket socket = serverSocket.accept();
-                executorService.execute(new Thread(() -> {
-                    try (final var in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
-                         final var out = new BufferedOutputStream(socket.getOutputStream())) {
-                        final var requestLine = in.readLine();
-                        final var parts = requestLine.split(" ");
-
-                        if (parts.length != 3) {
-                            socket.close();
-                        }
-                        Server.serverResponse(parts, out);
-                        socket.close();
-                    } catch (IOException e) {
-                        e.printStackTrace();
-                    }
-                }));
+        Server.addHandler("GET", "/index.html", new Handler() {
+            @Override
+            public void handle(Request request, BufferedOutputStream responseServer) {
+                var parts = request.getRequestLine().split(" ");
+                var filePath = Path.of(".", "public", request.getPath()/*parts[1]*/);
+                try {
+                    var mimeType = Files.probeContentType(filePath);
+                    responseServer.write((
+                            "HTTP/1.1 200 OK\r\n" +
+                                    "Content-Type: " + mimeType + "\r\n" +
+                                    "Content-Length: " + Files.size(filePath) + "\r\n" +
+                                    "Connection: close\r\n" +
+                                    "\r\n"
+                    ).getBytes());
+                    Files.copy(filePath, responseServer);
+                    responseServer.flush();
+                } catch (IOException e) {
+                    e.printStackTrace();
+                }
             }
-
+        });
+        ServerSocket serverSocket = null;
+        try {
+            serverSocket = Server.getServer(9999);
         } catch (IOException e) {
             e.printStackTrace();
         }
+        Server.start(serverSocket);
     }
 }
